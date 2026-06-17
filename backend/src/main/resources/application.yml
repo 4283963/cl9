@@ -1,0 +1,84 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: jdbc:h2:file:./data/dustmonitor;AUTO_SERVER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+dust:
+  safety-threshold: 50.0
+  consecutive-over-limit: 3
+  cooldown-seconds: 60
+  hysteresis-percent: 10.0
+  udp:
+    enabled: true
+    port: 9876
+  exhaust-fan:
+    base-url: http://localhost:9090
+    activate-path: /api/fan/activate
+    timeout-seconds: 5
+
+sensor:
+  areas:
+    - id: A1
+      name: "3D打印区-左"
+      row: 0
+      col: 0
+    - id: A2
+      name: "3D打印区-中"
+      row: 0
+      col: 1
+    - id: A3
+      name: "3D打印区-右"
+      row: 0
+      col: 2
+    - id: B1
+      name: "后处理区-左"
+      row: 1
+      col: 0
+    - id: B2
+      name: "后处理区-中"
+      row: 1
+      col: 1
+    - id: B3
+      name: "后处理区-右"
+      row: 1
+      col: 2
+    - id: C1
+      name: "粉料存储区-左"
+      row: 2
+      col: 0
+    - id: C2
+      name: "粉料存储区-中"
+      row: 2
+      col: 1
+    - id: C3
+      name: "粉料存储区-右"
+      row: 2
+      col: 2
+    - id: D1
+      name: "质检区-左"
+      row: 3
+      col: 0
+    - id: D2
+      name: "质检区-中"
+      row: 3
+      col: 1
+    - id: D3
+      name: "质检区-右"
+      row: 3
+      col: 2
