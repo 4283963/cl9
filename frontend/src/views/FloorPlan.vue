@@ -9,6 +9,7 @@ const selectedArea = ref(null)
 const statusColors = {
   NORMAL: { bg: 'rgba(16, 185, 129, 0.9)', border: '#10b981', glow: 'rgba(16, 185, 129, 0.5)' },
   WARNING: { bg: 'rgba(245, 158, 11, 0.9)', border: '#f59e0b', glow: 'rgba(245, 158, 11, 0.5)' },
+  PENDING: { bg: 'rgba(245, 158, 11, 0.95)', border: '#f59e0b', glow: 'rgba(245, 158, 11, 0.7)' },
   ALERT: { bg: 'rgba(239, 68, 68, 0.7)', border: '#ef4444', glow: 'rgba(239, 68, 68, 0.5)' },
   DANGER: { bg: 'rgba(220, 38, 38, 0.95)', border: '#dc2626', glow: 'rgba(220, 38, 38, 0.6)' },
 }
@@ -16,6 +17,7 @@ const statusColors = {
 const statusLabels = {
   NORMAL: '正常',
   WARNING: '注意',
+  PENDING: '待确认',
   ALERT: '警戒',
   DANGER: '危险',
 }
@@ -37,9 +39,10 @@ const stats = computed(() => {
   const total = dustStore.areaStatuses.length
   const normal = dustStore.areaStatuses.filter(a => a.status === 'NORMAL').length
   const warning = dustStore.areaStatuses.filter(a => a.status === 'WARNING').length
+  const pending = dustStore.areaStatuses.filter(a => a.status === 'PENDING').length
   const alert = dustStore.areaStatuses.filter(a => a.status === 'ALERT').length
   const danger = dustStore.areaStatuses.filter(a => a.status === 'DANGER').length
-  return { total, normal, warning, alert, danger }
+  return { total, normal, warning, pending, alert, danger }
 })
 
 function selectArea(area) {
@@ -91,6 +94,10 @@ onUnmounted(() => {
         <span class="status-value warning">{{ stats.warning }}</span>
       </div>
       <div class="status-item">
+        <span class="status-label">待确认</span>
+        <span class="status-value pending">{{ stats.pending }}</span>
+      </div>
+      <div class="status-item">
         <span class="status-label">警戒</span>
         <span class="status-value alert">{{ stats.alert }}</span>
       </div>
@@ -118,7 +125,8 @@ onUnmounted(() => {
               class="area-cell"
               :class="{
                 selected: selectedArea?.areaId === area.areaId,
-                blinking: area.status === 'DANGER' && area.inCooldown
+                blinking: area.status === 'DANGER' && area.inCooldown,
+                'pending-pulse': area.status === 'PENDING'
               }"
               :style="{
                 background: statusColors[area.status].bg,
@@ -130,7 +138,14 @@ onUnmounted(() => {
               <div class="area-header">
                 <span class="area-id">{{ area.areaId }}</span>
                 <span
-                  v-if="area.inCooldown"
+                  v-if="area.status === 'PENDING'"
+                  class="pending-badge"
+                  title="确认倒计时中"
+                >
+                  ❓
+                </span>
+                <span
+                  v-else-if="area.inCooldown"
                   class="cooldown-badge"
                   title="冷却中，排风机已启动"
                 >
@@ -141,6 +156,10 @@ onUnmounted(() => {
               <div class="area-concentration">
                 {{ area.currentConcentration?.toFixed(1) || '0.0' }}
                 <span class="unit">mg/m³</span>
+              </div>
+              <div v-if="area.status === 'PENDING'" class="countdown-display">
+                <span class="countdown-number">{{ area.countdownSeconds || 0 }}</span>
+                <span class="countdown-label">秒后确认</span>
               </div>
               <div class="area-status-badge" :style="{ background: statusColors[area.status].border }">
                 {{ statusLabels[area.status] }}
@@ -159,12 +178,16 @@ onUnmounted(() => {
             <span>注意 (25~50 mg/m³)</span>
           </div>
           <div class="legend-item">
+            <span class="legend-color" style="background: #f59e0b">❓</span>
+            <span>待确认 (30秒倒计时)</span>
+          </div>
+          <div class="legend-item">
             <span class="legend-color" style="background: rgba(239, 68, 68, 0.7)"></span>
             <span>警戒 (>50 mg/m³)</span>
           </div>
           <div class="legend-item">
             <span class="legend-color" style="background: #dc2626"></span>
-            <span>危险 (连续3次超标)</span>
+            <span>危险 (已开排风机)</span>
           </div>
           <div class="legend-item">
             <span class="legend-icon">🌬️</span>
@@ -198,8 +221,10 @@ onUnmounted(() => {
               </span>
             </div>
             <div class="detail-item">
-              <span class="detail-label">连续超标次数</span>
-              <span class="detail-value">{{ selectedArea.consecutiveOverCount || 0 }}</span>
+              <span class="detail-label">确认倒计时</span>
+              <span class="detail-value countdown-big" :class="{ active: selectedArea.pending }">
+                {{ selectedArea.pending ? selectedArea.countdownSeconds + ' 秒' : '--' }}
+              </span>
             </div>
             <div class="detail-item">
               <span class="detail-label">冷却状态</span>
@@ -301,6 +326,7 @@ onUnmounted(() => {
 .status-value.connected { color: #10b981; }
 .status-value.normal { color: #10b981; }
 .status-value.warning { color: #f59e0b; }
+.status-value.pending { color: #f59e0b; }
 .status-value.alert { color: #f97316; }
 .status-value.danger { color: #ef4444; }
 
@@ -383,9 +409,24 @@ onUnmounted(() => {
   animation: danger-blink 1s infinite;
 }
 
+.area-cell.pending-pulse {
+  animation: pending-pulse 1.5s ease-in-out infinite;
+}
+
 @keyframes danger-blink {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.5; }
+}
+
+@keyframes pending-pulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 20px rgba(245, 158, 11, 0.5);
+  }
+  50% {
+    transform: scale(1.03);
+    box-shadow: 0 0 35px rgba(245, 158, 11, 0.8);
+  }
 }
 
 .area-header {
@@ -406,9 +447,39 @@ onUnmounted(() => {
   animation: spin 3s linear infinite;
 }
 
+.pending-badge {
+  font-size: 1.5rem;
+  animation: bounce 1s ease-in-out infinite;
+}
+
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+
+@keyframes bounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+.countdown-display {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  margin: 0.25rem 0;
+}
+
+.countdown-number {
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: white;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
+}
+
+.countdown-label {
+  font-size: 0.7rem;
+  color: rgba(255, 255, 255, 0.9);
+  font-weight: 500;
 }
 
 .area-name {
@@ -548,6 +619,7 @@ onUnmounted(() => {
 
 .detail-value.concentration.NORMAL { color: #10b981; }
 .detail-value.concentration.WARNING { color: #f59e0b; }
+.detail-value.concentration.PENDING { color: #f59e0b; }
 .detail-value.concentration.ALERT { color: #f97316; }
 .detail-value.concentration.DANGER { color: #ef4444; }
 
@@ -558,6 +630,22 @@ onUnmounted(() => {
   font-size: 0.75rem;
   color: white;
   border: 1px solid;
+}
+
+.detail-value.countdown-big {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.detail-value.countdown-big.active {
+  color: #f59e0b;
+  animation: countdown-pulse 1s ease-in-out infinite;
+}
+
+@keyframes countdown-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
 }
 
 .detail-value.active {

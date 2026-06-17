@@ -14,6 +14,7 @@ public class DustProperties {
     private Integer consecutiveOverLimit = 3;
     private Integer cooldownSeconds = 60;
     private Double hysteresisPercent = 10.0;
+    private Integer confirmSeconds = 30;
 
     private UdpConfig udp = new UdpConfig();
     private ExhaustFanConfig exhaustFan = new ExhaustFanConfig();
@@ -26,6 +27,8 @@ public class DustProperties {
     public void setCooldownSeconds(Integer cooldownSeconds) { this.cooldownSeconds = cooldownSeconds; }
     public Double getHysteresisPercent() { return hysteresisPercent; }
     public void setHysteresisPercent(Double hysteresisPercent) { this.hysteresisPercent = hysteresisPercent; }
+    public Integer getConfirmSeconds() { return confirmSeconds; }
+    public void setConfirmSeconds(Integer confirmSeconds) { this.confirmSeconds = confirmSeconds; }
     public UdpConfig getUdp() { return udp; }
     public void setUdp(UdpConfig udp) { this.udp = udp; }
     public ExhaustFanConfig getExhaustFan() { return exhaustFan; }

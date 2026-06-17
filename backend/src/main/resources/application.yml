@@ -24,6 +24,7 @@ dust:
   consecutive-over-limit: 3
   cooldown-seconds: 60
   hysteresis-percent: 10.0
+  confirm-seconds: 30
   udp:
     enabled: true
     port: 9876

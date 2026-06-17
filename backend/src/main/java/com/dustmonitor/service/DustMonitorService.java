@@ -9,10 +9,12 @@ import com.dustmonitor.repository.DangerRecordRepository;
 import com.dustmonitor.repository.SensorDataRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,11 +32,11 @@ public class DustMonitorService {
     private final DustProperties dustProperties;
     private final SensorAreaConfig sensorAreaConfig;
 
-    private final ConcurrentHashMap<String, Integer> consecutiveOverCountMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Double> latestConcentrationMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, LocalDateTime> latestTimestampMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, LocalDateTime> lastAlertTimeMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, String> currentStateMap = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, LocalDateTime> pendingStartTimeMap = new ConcurrentHashMap<>();
     private final CopyOnWriteArrayList<SseEmitter> emitters = new CopyOnWriteArrayList<>();
 
     public DustMonitorService(SensorDataRepository sensorDataRepository,
@@ -80,44 +82,60 @@ public class DustMonitorService {
         latestConcentrationMap.put(areaId, concentration);
         latestTimestampMap.put(areaId, now);
 
+        boolean wasPending = pendingStartTimeMap.containsKey(areaId);
+
         if ("OVER".equals(currentState)) {
-            int count = consecutiveOverCountMap.merge(areaId, 1, Integer::sum);
-            log.warn("[ALERT] Area {} concentration {:.2f} exceeds threshold {:.2f}, consecutive count: {}",
-                    areaId, concentration, dustProperties.getSafetyThreshold(), count);
-
-            if (count >= dustProperties.getConsecutiveOverLimit()) {
-                LocalDateTime lastAlert = lastAlertTimeMap.get(areaId);
-                int cooldown = dustProperties.getCooldownSeconds();
-                boolean inCooldown = lastAlert != null &&
-                        lastAlert.plusSeconds(cooldown).isAfter(now);
-
-                if (!inCooldown) {
-                    triggerSafetyAction(areaId, concentration, count);
-                    lastAlertTimeMap.put(areaId, now);
-                } else {
-                    log.warn("[COOLDOWN] Area {} is in cooldown ({}s), skipping fan activation",
-                            areaId, cooldown);
+            if ("UNDER".equals(previousState) && !wasPending) {
+                pendingStartTimeMap.put(areaId, now);
+                log.info("[PENDING] Area {} first exceeded threshold, starting {}s confirmation countdown",
+                        areaId, dustProperties.getConfirmSeconds());
+            } else if (wasPending) {
+                LocalDateTime pendingStart = pendingStartTimeMap.get(areaId);
+                long elapsedSeconds = Duration.between(pendingStart, now).getSeconds();
+                if (elapsedSeconds >= dustProperties.getConfirmSeconds()) {
+                    checkAndTriggerAlert(areaId, concentration);
                 }
-                consecutiveOverCountMap.put(areaId, 0);
             }
         } else if ("UNDER".equals(currentState)) {
-            consecutiveOverCountMap.put(areaId, 0);
+            if (wasPending) {
+                pendingStartTimeMap.remove(areaId);
+                log.info("[PENDING-CANCEL] Area {} concentration returned to normal, pending alert cancelled",
+                        areaId);
+            }
         }
 
         broadcastStatus();
         return data;
     }
 
-    private void triggerSafetyAction(String areaId, Double peakConcentration, int overCount) {
-        log.error("[DANGER] Area {} exceeded threshold {} consecutive times! Triggering safety action!",
-                areaId, overCount);
+    private void checkAndTriggerAlert(String areaId, Double peakConcentration) {
+        LocalDateTime lastAlert = lastAlertTimeMap.get(areaId);
+        int cooldown = dustProperties.getCooldownSeconds();
+        boolean inCooldown = lastAlert != null &&
+                lastAlert.plusSeconds(cooldown).isAfter(LocalDateTime.now());
+
+        if (inCooldown) {
+            log.warn("[COOLDOWN] Area {} is in cooldown ({}s), skipping fan activation",
+                    areaId, cooldown);
+            pendingStartTimeMap.remove(areaId);
+            return;
+        }
+
+        pendingStartTimeMap.remove(areaId);
+        triggerSafetyAction(areaId, peakConcentration);
+        lastAlertTimeMap.put(areaId, LocalDateTime.now());
+    }
+
+    private void triggerSafetyAction(String areaId, Double peakConcentration) {
+        log.error("[DANGER] Area {} exceeded threshold for {}s! Triggering exhaust fan!",
+                areaId, dustProperties.getConfirmSeconds());
 
         String fanResponse = exhaustFanService.activateFan(areaId);
 
         DangerRecord record = DangerRecord.builder()
                 .areaId(areaId)
                 .peakConcentration(peakConcentration)
-                .consecutiveOverCount(overCount)
+                .consecutiveOverCount(dustProperties.getConfirmSeconds())
                 .fanActivated(true)
                 .triggeredAt(LocalDateTime.now())
                 .fanResponse(fanResponse)
@@ -125,6 +143,34 @@ public class DustMonitorService {
         dangerRecordRepository.save(record);
 
         log.info("[DANGER] Danger record saved for area {}, fan activation response: {}", areaId, fanResponse);
+    }
+
+    @Scheduled(fixedRate = 1000)
+    public void tickPendingCountdown() {
+        LocalDateTime now = LocalDateTime.now();
+        boolean changed = false;
+
+        for (String areaId : pendingStartTimeMap.keySet()) {
+            LocalDateTime pendingStart = pendingStartTimeMap.get(areaId);
+            if (pendingStart == null) continue;
+
+            long elapsedSeconds = Duration.between(pendingStart, now).getSeconds();
+            if (elapsedSeconds >= dustProperties.getConfirmSeconds()) {
+                String state = currentStateMap.getOrDefault(areaId, "UNDER");
+                if ("OVER".equals(state)) {
+                    Double concentration = latestConcentrationMap.getOrDefault(areaId, 0.0);
+                    checkAndTriggerAlert(areaId, concentration);
+                    changed = true;
+                } else {
+                    pendingStartTimeMap.remove(areaId);
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed) {
+            broadcastStatus();
+        }
     }
 
     public List<AreaStatus> getAllAreaStatuses() {
@@ -136,20 +182,31 @@ public class DustMonitorService {
             String areaId = area.getId();
             Double concentration = latestConcentrationMap.getOrDefault(areaId, 0.0);
             LocalDateTime lastUpdate = latestTimestampMap.get(areaId);
-            int overCount = consecutiveOverCountMap.getOrDefault(areaId, 0);
             LocalDateTime lastAlert = lastAlertTimeMap.get(areaId);
             boolean inCooldown = lastAlert != null && lastAlert.plusSeconds(cooldown).isAfter(now);
             String internalState = currentStateMap.getOrDefault(areaId, "UNDER");
+            LocalDateTime pendingStart = pendingStartTimeMap.get(areaId);
+            boolean pending = pendingStart != null;
+
+            int countdownSeconds = 0;
+            if (pending) {
+                long elapsed = Duration.between(pendingStart, now).getSeconds();
+                countdownSeconds = (int) Math.max(0, dustProperties.getConfirmSeconds() - elapsed);
+            }
 
             String status;
-            if (concentration <= dustProperties.getSafetyThreshold() * 0.5) {
+            if (pending) {
+                status = "PENDING";
+            } else if (inCooldown) {
+                status = "DANGER";
+            } else if (concentration <= dustProperties.getSafetyThreshold() * 0.5) {
                 status = "NORMAL";
             } else if (concentration <= dustProperties.getSafetyThreshold()) {
                 status = "WARNING";
-            } else if (overCount >= dustProperties.getConsecutiveOverLimit() || inCooldown) {
-                status = "DANGER";
-            } else {
+            } else if ("OVER".equals(internalState)) {
                 status = "ALERT";
+            } else {
+                status = "WARNING";
             }
 
             statuses.add(AreaStatus.builder()
@@ -159,11 +216,14 @@ public class DustMonitorService {
                     .col(area.getCol())
                     .currentConcentration(concentration)
                     .status(status)
-                    .consecutiveOverCount(overCount)
+                    .consecutiveOverCount(0)
                     .lastUpdate(lastUpdate)
                     .inCooldown(inCooldown)
                     .lastAlertTime(lastAlert)
                     .internalState(internalState)
+                    .pending(pending)
+                    .countdownSeconds(countdownSeconds)
+                    .pendingStartTime(pendingStart)
                     .build());
         }
         return statuses;

@@ -15,13 +15,17 @@ public class AreaStatus {
     private Boolean inCooldown;
     private LocalDateTime lastAlertTime;
     private String internalState;
+    private Boolean pending;
+    private Integer countdownSeconds;
+    private LocalDateTime pendingStartTime;
 
     public AreaStatus() {}
 
     public AreaStatus(String areaId, String areaName, Integer row, Integer col,
                       Double currentConcentration, String status, Integer consecutiveOverCount,
                       LocalDateTime lastUpdate, Boolean inCooldown, LocalDateTime lastAlertTime,
-                      String internalState) {
+                      String internalState, Boolean pending, Integer countdownSeconds,
+                      LocalDateTime pendingStartTime) {
         this.areaId = areaId;
         this.areaName = areaName;
         this.row = row;
@@ -33,6 +37,9 @@ public class AreaStatus {
         this.inCooldown = inCooldown;
         this.lastAlertTime = lastAlertTime;
         this.internalState = internalState;
+        this.pending = pending;
+        this.countdownSeconds = countdownSeconds;
+        this.pendingStartTime = pendingStartTime;
     }
 
     public static AreaStatusBuilder builder() {
@@ -61,6 +68,12 @@ public class AreaStatus {
     public void setLastAlertTime(LocalDateTime lastAlertTime) { this.lastAlertTime = lastAlertTime; }
     public String getInternalState() { return internalState; }
     public void setInternalState(String internalState) { this.internalState = internalState; }
+    public Boolean getPending() { return pending; }
+    public void setPending(Boolean pending) { this.pending = pending; }
+    public Integer getCountdownSeconds() { return countdownSeconds; }
+    public void setCountdownSeconds(Integer countdownSeconds) { this.countdownSeconds = countdownSeconds; }
+    public LocalDateTime getPendingStartTime() { return pendingStartTime; }
+    public void setPendingStartTime(LocalDateTime pendingStartTime) { this.pendingStartTime = pendingStartTime; }
 
     public static class AreaStatusBuilder {
         private String areaId;
@@ -74,6 +87,9 @@ public class AreaStatus {
         private Boolean inCooldown;
         private LocalDateTime lastAlertTime;
         private String internalState;
+        private Boolean pending;
+        private Integer countdownSeconds;
+        private LocalDateTime pendingStartTime;
 
         public AreaStatusBuilder areaId(String areaId) { this.areaId = areaId; return this; }
         public AreaStatusBuilder areaName(String areaName) { this.areaName = areaName; return this; }
@@ -86,10 +102,14 @@ public class AreaStatus {
         public AreaStatusBuilder inCooldown(Boolean inCooldown) { this.inCooldown = inCooldown; return this; }
         public AreaStatusBuilder lastAlertTime(LocalDateTime lastAlertTime) { this.lastAlertTime = lastAlertTime; return this; }
         public AreaStatusBuilder internalState(String internalState) { this.internalState = internalState; return this; }
+        public AreaStatusBuilder pending(Boolean pending) { this.pending = pending; return this; }
+        public AreaStatusBuilder countdownSeconds(Integer countdownSeconds) { this.countdownSeconds = countdownSeconds; return this; }
+        public AreaStatusBuilder pendingStartTime(LocalDateTime pendingStartTime) { this.pendingStartTime = pendingStartTime; return this; }
 
         public AreaStatus build() {
             return new AreaStatus(areaId, areaName, row, col, currentConcentration, status,
-                    consecutiveOverCount, lastUpdate, inCooldown, lastAlertTime, internalState);
+                    consecutiveOverCount, lastUpdate, inCooldown, lastAlertTime, internalState,
+                    pending, countdownSeconds, pendingStartTime);
         }
     }
 }
